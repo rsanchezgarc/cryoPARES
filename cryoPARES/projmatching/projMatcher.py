@@ -642,16 +642,8 @@ class ProjectionMatcher(nn.Module):
 
         # Apply O(1) table-based SO3 parabolic sub-step refinement to fine-stage winner
         if self.use_so3_interpolation:
-            # fine_corrs_grid: (B, nCoarse_topk * nFine)
-            # Reshape to (B, nCoarse_topk, nFine) for per-coarse-winner processing
-            nFine = fine_delta.size(0)
-            fine_corrs_reshaped = fine_corrs_grid.reshape(bsize, self.fine_top_k, nFine)  # (B, K, nFine)
-
-            # Find best coarse winner and its local fine winner
-            coarse_winner_idx = fine_corrs_reshaped.max(dim=-1)[0].argmax(dim=-1)  # (B,) which coarse
-            batch_range = torch.arange(bsize, device=fparts.device)
-            fine_corrs_local = fine_corrs_reshaped[batch_range, coarse_winner_idx]  # (B, nFine)
-            fine_winner_idx = fine_corrs_local.argmax(dim=-1)  # (B,) which fine
+            # fine_corrs_grid: (B, fine_top_k * nFine); flat winner index over all candidates
+            fine_winner_idx = fine_corrs_grid.argmax(dim=-1)  # (B,)
 
             # Get winner Euler angles and apply parabolic refinement
             winner_euler = get_eulers(fine_rotmats[:, 0])  # (B, 3) degrees
@@ -660,7 +652,7 @@ class ProjectionMatcher(nn.Module):
             nb_idx = self._fine_so3_interp_nb_idx.to(fparts.device)
             nb_valid = self._fine_so3_interp_nb_valid.to(fparts.device)
             delta_euler = _so3_interpolate_euler_winner(
-                fine_corrs_local, fine_winner_idx, nb_idx, nb_valid, self.fine_grid_step_degs
+                fine_corrs_grid, fine_winner_idx, nb_idx, nb_valid, self.fine_grid_step_degs
             )  # (B, 3) degrees - sub-step correction
 
             # Add sub-step correction to winner Euler angles and convert back to rotmat
@@ -940,8 +932,8 @@ def _precompute_so3_interp_neighbors(
 
 
 def _so3_interpolate_euler_winner(
-        perImgCorr: torch.Tensor,       # (B, nDelta)
-        winner_idx: torch.Tensor,        # (B,) long
+        perImgCorr: torch.Tensor,       # (B, K*nDelta), candidate-major
+        winner_idx: torch.Tensor,        # (B,) long, flat index into perImgCorr
         neighbor_idx: torch.Tensor,      # (nDelta, 6) long
         neighbor_valid: torch.Tensor,    # (nDelta, 6) bool
         grid_step_degs: float,
@@ -955,15 +947,23 @@ def _so3_interpolate_euler_winner(
     Corrections are clamped to ±step/2 and zeroed wherever a neighbor is missing (boundary)
     or the CC surface is not concave along that axis (no well-defined local maximum).
 
+    perImgCorr may hold K candidate blocks of nDelta grid points each (layout (B, K, nDelta)
+    flattened). The winner's neighbors are looked up within its own candidate block.
+
     Only meaningful for the Cartesian euler_add path (structured axis-aligned grid).
     """
     B = winner_idx.shape[0]
     batch_range = torch.arange(B, device=perImgCorr.device)
+    nDelta = neighbor_idx.shape[0]
+    assert perImgCorr.shape[-1] % nDelta == 0, (
+        f"perImgCorr last dim ({perImgCorr.shape[-1]}) must be a multiple of nDelta ({nDelta})")
 
     cc_0 = perImgCorr[batch_range, winner_idx]  # (B,)
 
-    nb_idx   = neighbor_idx[winner_idx]    # (B, 6)
-    nb_valid = neighbor_valid[winner_idx]  # (B, 6)
+    local_idx = winner_idx % nDelta                 # (B,) index within the candidate block
+    block_offset = winner_idx - local_idx           # (B,) start of the candidate block
+    nb_idx   = neighbor_idx[local_idx] + block_offset.unsqueeze(-1)  # (B, 6) flat indices
+    nb_valid = neighbor_valid[local_idx]                             # (B, 6)
 
     delta_euler = torch.zeros(B, 3, device=perImgCorr.device, dtype=perImgCorr.dtype)
 

@@ -182,6 +182,30 @@ def test_parabolic_peak_offset_from_winner():
     print(f"  [OK] offset parabola gives correct delta: {delta[0].tolist()}")
 
 
+def test_multi_candidate_uses_winner_block():
+    """With K candidate blocks, neighbors must be read from the winner's own block."""
+    nb_idx, nb_valid = _precompute_so3_interp_neighbors(6.0, 2.0)
+    n, step, K = 7, 2.0, 3
+    nDelta = n ** 3
+    center = 3 * n * n + 3 * n + 3
+
+    # Same offset parabola as above, placed in block k=2; other blocks hold decoys at
+    # the same local positions that would give a different (negative) rot correction.
+    perImgCorr = torch.full((2, K * nDelta), -100.0)
+    for b in range(2):
+        off = 2 * nDelta
+        perImgCorr[b, off + center - 49] = -2.25
+        perImgCorr[b, off + center] = -0.25
+        perImgCorr[b, off + center + 49] = -0.25
+        perImgCorr[b, center + 49] = -2.25  # decoy in block 0
+        perImgCorr[b, nDelta + center - 49] = -0.3  # decoy in block 1
+
+    winner_idx = perImgCorr.argmax(-1)
+    assert (winner_idx == 2 * nDelta + center).all()
+    delta = _so3_interpolate_euler_winner(perImgCorr, winner_idx, nb_idx, nb_valid, step)
+    assert torch.allclose(delta, torch.tensor([[1.0, 0.0, 0.0]] * 2), atol=1e-4), delta
+
+
 # ═══════════════════════════════════════════════════════════════════════════
 # 3.  Integration: ProjectionMatcher init + tiny forward pass
 # ═══════════════════════════════════════════════════════════════════════════

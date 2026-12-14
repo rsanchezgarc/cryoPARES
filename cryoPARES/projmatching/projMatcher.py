@@ -347,9 +347,11 @@ class ProjectionMatcher(nn.Module):
 
         if not isinstance(reference_vol, FNAME_TYPE):
             self._require_even_box(reference_vol.shape)
+            if pixel_size is None:
+                raise ValueError("pixel_size is required when reference_vol is an array, not a filename")
         if self.max_resolution_A is not None:
             reference_vol , pixel_size = low_pass_filter_fname(reference_vol, resolution=self.max_resolution_A,
-                                                               out_fname=None)[:2]
+                                                               out_fname=None, pixel_size=pixel_size)[:2]
         else:
             reference_vol, pixel_size = get_vol(reference_vol, pixel_size=pixel_size)
 

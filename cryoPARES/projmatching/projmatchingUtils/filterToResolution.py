@@ -76,19 +76,23 @@ delta_resolution_mode_typeHint = Literal["Angstroms", "digital", "n_shells"]
 def low_pass_filter_fname(vol_fname, resolution, out_fname: Optional[str],
                           mode: Literal["raised_cos"] = "raised_cos",
                           delta_resolution: float = 2.,
-                          delta_resolution_mode: delta_resolution_mode_typeHint = "n_shells"):
+                          delta_resolution_mode: delta_resolution_mode_typeHint = "n_shells",
+                          pixel_size: Optional[float] = None):
     """
 
-    :param vol_fname:
+    :param vol_fname: Volume filename, or an in-memory volume (then pixel_size is required)
     :param resolution:
     :param out_fname:
     :param mode:
     :param delta_resolution:
     :param delta_resolution_mode:
+    :param pixel_size: Pixel size in Å. Required for in-memory volumes; checked against the header for files.
     :return:
     """
 
-    vol, pixel_size = get_vol(vol_fname, pixel_size=None)
+    vol, pixel_size = get_vol(vol_fname, pixel_size=pixel_size)
+    if pixel_size is None:
+        raise ValueError("pixel_size is required when the volume is not given as a filename")
 
     #We delta_resolution resolution expressed in Angstroms
     if delta_resolution_mode == "digital":

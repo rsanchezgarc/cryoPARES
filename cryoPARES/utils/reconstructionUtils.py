@@ -35,7 +35,7 @@ def get_vol(vol: MAP_AS_ARRAY_OR_FNAME_TYPE, pixel_size: float | None,
             else:
                 pixel_size = _pixel_size
     else:
-        data = vol
+        data = torch.as_tensor(vol)
     data = data.to(DEFAULT_DTYPE_PROJMATCHING).to(device)
     return data, pixel_size
 

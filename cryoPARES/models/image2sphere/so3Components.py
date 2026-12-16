@@ -269,7 +269,6 @@ class SO3OutputGrid(nn.Module):
         # self._cached_ies = None
 
         batch_size = max(main_config.train.batch_size, main_config.inference.batch_size)
-        self._max_i_cached_ies_size = 2 * batch_size
         self.register_buffer("_cached_ies",
                              SO3OutputGrid._compute_ies(batch_size, self.output_rotmats.shape[0],
                                                         self.output_rotmats.device),
@@ -401,8 +400,8 @@ class SO3OutputGrid(nn.Module):
     #     return self._cached_ies
 
     def _get_ies_for_aggregate_symmetry(self, batch_size: int, device: torch.device) -> torch.Tensor:
-        if batch_size <= self._max_i_cached_ies_size:
-            # Use pre-allocated buffer
+        if batch_size <= self._cached_ies.shape[0]:
+            # Use pre-allocated buffer (only valid if it has at least batch_size rows)
             if self._cached_ies.device != device:
                 self._cached_ies = self._cached_ies.to(device, non_blocking=True)
             return self._cached_ies[:batch_size]

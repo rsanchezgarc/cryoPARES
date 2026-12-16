@@ -35,6 +35,17 @@ from cryoPARES.utils.reconstructionUtils import get_vol
 from cryoPARES.utils.checkpointReader import CheckpointReader
 
 
+def _patch_legacy_ies_cache_limit(so3Model):
+    """
+    TorchScript models saved by older versions allowed batches up to 2x the size of the pre-allocated
+    symmetry-aggregation index cache, truncating batches larger than the cache. Clamp that limit to the
+    real cache size so larger batches take the non-cached path.
+    """
+    so3_grid = getattr(so3Model, "so3_grid", None)
+    if so3_grid is not None and hasattr(so3_grid, "_max_i_cached_ies_size"):
+        so3_grid._max_i_cached_ies_size = int(so3_grid._cached_ies.shape[0])
+
+
 class SingleInferencer:
 
     @inject_defaults_from_config(main_config.inference, update_config_with_args=True)
@@ -220,6 +231,7 @@ class SingleInferencer:
         try:
             model_path = f"{actual_halfset}/checkpoints/{BEST_MODEL_SCRIPT_BASENAME}"
             so3Model = self._checkpoint_reader.load_jit(model_path)
+            _patch_legacy_ies_cache_limit(so3Model)
         except (ValueError, IOError, FileNotFoundError):
             try:
                 model_path = f"{actual_halfset}/checkpoints/{BEST_CHECKPOINT_BASENAME}"
